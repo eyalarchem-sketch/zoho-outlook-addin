@@ -207,6 +207,44 @@ const Zoho = (() => {
     return item.details.id;
   }
 
+  async function addNoteToDeal(dealId, noteTitle, noteContent) {
+    const body = { data: [{ Note_Title: noteTitle, Note_Content: noteContent }] };
+    const result = await apiFetch(`Deals/${dealId}/Notes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const item = result?.data?.[0];
+    if (item?.status !== "success") {
+      throw new Error(item?.message || "Failed to add note");
+    }
+    return item.details.id;
+  }
+
+  async function createTaskForDeal(dealId, subject, dueDateStr) {
+    const body = {
+      data: [{
+        Subject: subject,
+        Due_Date: dueDateStr,
+        Status: "Not Started",
+        What_Id: { id: dealId },
+        $se_module: "Deals",
+      }],
+    };
+    const result = await apiFetch("Tasks", { method: "POST", body: JSON.stringify(body) });
+    const item = result?.data?.[0];
+    if (item?.status !== "success") {
+      throw new Error(item?.message || "Failed to create task");
+    }
+    return item.details.id;
+  }
+
+  async function getDealUrl(dealId) {
+    const orgId = await getOrgId();
+    return orgId
+      ? `https://crm.zoho.com/crm/org${orgId}/tab/Potentials/${dealId}`
+      : `https://crm.zoho.com/crm/tab/Potentials/${dealId}`;
+  }
+
   async function addAssociationNote(caseId, messageId) {
     const body = {
       data: [{ Note_Title: "_outlook_assoc_", Note_Content: messageId }],
@@ -242,5 +280,5 @@ const Zoho = (() => {
     return caseUrl(caseId, orgId);
   }
 
-  return { findContactByEmail, searchContacts, searchAccounts, getContactsByAccount, searchCases, addNoteToCase, createTaskForCase, createCase, attachFileToCaseRaw, getCaseUrl, addAssociationNote, findCaseByMessageId, searchDeals, attachFileToDealRaw, addDealAssociationNote };
+  return { findContactByEmail, searchContacts, searchAccounts, getContactsByAccount, searchCases, addNoteToCase, createTaskForCase, createCase, attachFileToCaseRaw, getCaseUrl, addAssociationNote, findCaseByMessageId, searchDeals, attachFileToDealRaw, addDealAssociationNote, addNoteToDeal, createTaskForDeal, getDealUrl };
 })();

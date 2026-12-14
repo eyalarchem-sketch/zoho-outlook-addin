@@ -514,7 +514,8 @@ Office.onReady(async () => {
 
   async function handleAddNote() {
     const caseId = caseIdInput.value.trim();
-    if (!caseId) { setNoteStatus("Please select a case first.", true); return; }
+    const dealId = dealIdInput.value.trim();
+    if (!caseId && !dealId) { setNoteStatus("Please select a case or deal first.", true); return; }
 
     const noteSubject = document.getElementById("noteSubject").value.trim();
     const noteContent = document.getElementById("noteContent").value.trim();
@@ -525,9 +526,17 @@ Office.onReady(async () => {
     setNoteStatus("");
 
     try {
-      await Zoho.addNoteToCase(caseId, noteSubject || "(no subject)", noteContent);
-      const caseLink = await Zoho.getCaseUrl(caseId);
-      setNoteStatus("Note added!", false, caseLink);
+      const title = noteSubject || "(no subject)";
+      let link = null;
+      if (caseId) {
+        await Zoho.addNoteToCase(caseId, title, noteContent);
+        link = await Zoho.getCaseUrl(caseId);
+      }
+      if (dealId) {
+        await Zoho.addNoteToDeal(dealId, title, noteContent);
+        if (!link) link = await Zoho.getDealUrl(dealId);
+      }
+      setNoteStatus("Note added!", false, link);
       document.getElementById("noteSubject").value = "";
       document.getElementById("noteContent").value = "";
     } catch (err) {
@@ -553,24 +562,32 @@ Office.onReady(async () => {
 
   async function handleSetReminder() {
     const caseId = caseIdInput.value.trim();
-    if (!caseId) { setReminderStatus("Please select a case first.", true); return; }
+    const dealId = dealIdInput.value.trim();
+    if (!caseId && !dealId) { setReminderStatus("Please select a case or deal first.", true); return; }
 
     const days = parseInt(document.getElementById("reminderDays").value, 10);
     const due  = new Date();
     due.setDate(due.getDate() + days);
-    const dueDateStr = due.toISOString().slice(0, 10); // "YYYY-MM-DD"
+    const dueDateStr = due.toISOString().slice(0, 10);
 
     const item    = Office.context.mailbox.item;
-    const subject = `Follow up: ${item.subject || "Case"}`;
+    const subject = `Follow up: ${item.subject || "Record"}`;
 
     btnSetReminder.disabled = true;
     btnSetReminder.textContent = "Setting…";
     setReminderStatus("");
 
     try {
-      await Zoho.createTaskForCase(caseId, subject, dueDateStr);
-      const caseLink = await Zoho.getCaseUrl(caseId);
-      setReminderStatus(`Reminder set for ${dueDateStr} at 09:30.`, false, caseLink);
+      let link = null;
+      if (caseId) {
+        await Zoho.createTaskForCase(caseId, subject, dueDateStr);
+        link = await Zoho.getCaseUrl(caseId);
+      }
+      if (dealId) {
+        await Zoho.createTaskForDeal(dealId, subject, dueDateStr);
+        if (!link) link = await Zoho.getDealUrl(dealId);
+      }
+      setReminderStatus(`Reminder set for ${dueDateStr}.`, false, link);
     } catch (err) {
       setReminderStatus(`Error: ${err.message}`, true);
     } finally {
