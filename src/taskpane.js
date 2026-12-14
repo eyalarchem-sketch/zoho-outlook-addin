@@ -354,6 +354,72 @@ Office.onReady(async () => {
   caseSearch.addEventListener("focus", () => { if (caseSearch.value.trim().length >= 2) caseDropdown.hidden = false; });
   btnClearCase.addEventListener("click", clearCase);
 
+  // Deal search
+  const dealSearch       = document.getElementById("dealSearch");
+  const dealDropdown     = document.getElementById("dealDropdown");
+  const dealSelectedEl   = document.getElementById("dealSelected");
+  const dealSelectedName = document.getElementById("dealSelectedName");
+  const btnClearDeal     = document.getElementById("btnClearDeal");
+  const dealIdInput      = document.getElementById("dealId");
+
+  function selectDeal(id, name, accountName) {
+    dealIdInput.value = id || "";
+    dealSelectedName.textContent = accountName ? `${name} · ${accountName}` : name;
+    dealSelectedEl.hidden = false;
+    dealSearch.hidden     = true;
+    dealDropdown.hidden   = true;
+  }
+
+  function clearDeal() {
+    dealIdInput.value = "";
+    dealSelectedEl.hidden = true;
+    dealSearch.hidden     = false;
+    dealSearch.value      = "";
+    dealDropdown.hidden   = true;
+    dealSearch.focus();
+  }
+
+  function showDealDropdown(deals) {
+    dealDropdown.innerHTML = "";
+    if (!deals.length) {
+      const el = document.createElement("div");
+      el.className = "dropdown-item dropdown-empty";
+      el.textContent = "No deals found";
+      dealDropdown.appendChild(el);
+    } else {
+      deals.forEach((d) => {
+        const el = document.createElement("div");
+        el.className = "dropdown-item";
+        const acct = d.Account_Name?.name || d.Account_Name || "";
+        el.innerHTML = `<strong>${d.Deal_Name || ""}</strong>${acct ? `<span>${acct}</span>` : ""}`;
+        el.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          selectDeal(d.id, d.Deal_Name || "", acct);
+        });
+        dealDropdown.appendChild(el);
+      });
+    }
+    dealDropdown.hidden = false;
+  }
+
+  let dealTimer = null;
+  dealSearch.addEventListener("input", () => {
+    clearTimeout(dealTimer);
+    const q = dealSearch.value.trim();
+    if (!q || q.length < 2) { dealDropdown.hidden = true; return; }
+    dealTimer = setTimeout(async () => {
+      try {
+        const results = await Zoho.searchDeals(q);
+        showDealDropdown(results);
+      } catch (err) {
+        setAssociateStatus(`Deal search: ${err.message}`, true);
+      }
+    }, 350);
+  });
+  dealSearch.addEventListener("blur",  () => { setTimeout(() => { dealDropdown.hidden = true; }, 150); });
+  dealSearch.addEventListener("focus", () => { if (dealSearch.value.trim().length >= 2) dealDropdown.hidden = false; });
+  btnClearDeal.addEventListener("click", clearDeal);
+
   // Build RFC 2822 .eml content from the current email
   function buildEml(subject, from, toList, ccList, dateStr, bodyText) {
     const formatAddr = (a) => a.displayName ? `"${a.displayName}" <${a.emailAddress}>` : a.emailAddress;
@@ -399,32 +465,43 @@ Office.onReady(async () => {
 
   async function handleAssociate() {
     const caseId = caseIdInput.value.trim();
-    if (!caseId) { setAssociateStatus("Please select a case.", true); return; }
+    const dealId = dealIdInput.value.trim();
+    if (!caseId && !dealId) { setAssociateStatus("Please select a case or a deal.", true); return; }
 
     btnAssociate.disabled = true;
     btnAssociate.textContent = "Associating…";
     setAssociateStatus("");
 
     try {
-      // Upload the email itself as an .eml file
       const { eml, subject } = await getEmailAsEml();
       const emlBlob = new Blob([eml], { type: "application/octet-stream" });
       const safeSubject = (subject || "email").replace(/[\\/:*?"<>|]/g, "_");
-      await Zoho.attachFileToCaseRaw(caseId, `${safeSubject}.eml`, emlBlob);
-
-      // Store Message-ID so we can detect this association later
       const messageId = Office.context.mailbox.item.internetMessageId;
-      if (messageId) {
-        try { await Zoho.addAssociationNote(caseId, messageId); } catch { /* non-fatal */ }
+      const uploadAtts = document.getElementById("associateAttachments").checked;
+
+      let primaryLink = null;
+
+      if (caseId) {
+        await Zoho.attachFileToCaseRaw(caseId, `${safeSubject}.eml`, emlBlob);
+        if (messageId) {
+          try { await Zoho.addAssociationNote(caseId, messageId); } catch { /* non-fatal */ }
+        }
+        if (uploadAtts) await uploadAttachmentsToCase(caseId);
+        primaryLink = await Zoho.getCaseUrl(caseId);
       }
 
-      // Upload original attachments if checked
-      if (document.getElementById("associateAttachments").checked) {
-        await uploadAttachmentsToCase(caseId);
+      if (dealId) {
+        await Zoho.attachFileToDealRaw(dealId, `${safeSubject}.eml`, emlBlob);
+        if (messageId) {
+          try { await Zoho.addDealAssociationNote(dealId, messageId); } catch { /* non-fatal */ }
+        }
+        if (uploadAtts && !caseId) await uploadAttachmentsToDeal(dealId);
       }
 
-      const caseLink = await Zoho.getCaseUrl(caseId);
-      setAssociateStatus("Email associated to case!", false, caseLink);
+      const parts = [];
+      if (caseId) parts.push("case");
+      if (dealId) parts.push("deal");
+      setAssociateStatus(`Email associated to ${parts.join(" and ")}!`, false, primaryLink);
     } catch (err) {
       setAssociateStatus(`Error: ${err.message}`, true);
     } finally {
@@ -540,6 +617,41 @@ Office.onReady(async () => {
                 blob = new Blob([content]);
               }
               await Zoho.attachFileToCaseRaw(caseId, att.name, blob);
+            } catch { failed++; }
+          } else { failed++; }
+          remaining--;
+          if (remaining === 0) {
+            if (failed > 0) setAssociateStatus(`Done — ${failed} attachment(s) failed to upload.`, true);
+            resolve();
+          }
+        });
+      });
+    });
+  }
+
+  async function uploadAttachmentsToDeal(dealId) {
+    const item = Office.context.mailbox.item;
+    const attachments = (item.attachments || []).filter(a => !a.isInline);
+    if (!attachments.length) return;
+
+    return new Promise((resolve) => {
+      let remaining = attachments.length;
+      let failed = 0;
+      attachments.forEach((att) => {
+        item.getAttachmentContentAsync(att.id, async (result) => {
+          if (result.status === Office.AsyncResultStatus.Succeeded) {
+            const { content, format } = result.value;
+            try {
+              let blob;
+              if (format === Office.AttachmentContentFormat.Base64) {
+                const binary = atob(content);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                blob = new Blob([bytes]);
+              } else {
+                blob = new Blob([content]);
+              }
+              await Zoho.attachFileToDealRaw(dealId, att.name, blob);
             } catch { failed++; }
           } else { failed++; }
           remaining--;

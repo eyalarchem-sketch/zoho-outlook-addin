@@ -235,6 +235,12 @@ textarea { resize: vertical; }
 
 .btn-clear:hover { color: var(--color-primary); }
 
+.field-optional {
+  font-weight: 400;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
 .assoc-banner {
   padding: 8px 10px;
   border-radius: var(--radius);

@@ -67,6 +67,37 @@ const Zoho = (() => {
     }
   }
 
+  async function searchDeals(query) {
+    if (!query || query.length < 2) return [];
+    const data = await apiFetch(
+      `Deals/search?word=${encodeURIComponent(query)}&fields=id,Deal_Name,Account_Name&per_page=5`
+    );
+    return data?.data ?? [];
+  }
+
+  async function attachFileToDealRaw(dealId, fileName, blob) {
+    const token = await Auth.ensureToken();
+    const url = `${CONFIG.zohoBaseUrl}/crm/v6/Deals/${dealId}/Attachments`;
+    const form = new FormData();
+    form.append("file", blob, fileName);
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Zoho-oauthtoken ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Deal attachment upload failed (${res.status}): ${text}`);
+    }
+  }
+
+  async function addDealAssociationNote(dealId, messageId) {
+    const body = {
+      data: [{ Note_Title: "_outlook_assoc_", Note_Content: messageId }],
+    };
+    await apiFetch(`Deals/${dealId}/Notes`, { method: "POST", body: JSON.stringify(body) });
+  }
+
   async function searchCases(query) {
     if (!query || query.length < 2) return [];
     const data = await apiFetch(
@@ -211,5 +242,5 @@ const Zoho = (() => {
     return caseUrl(caseId, orgId);
   }
 
-  return { findContactByEmail, searchContacts, searchAccounts, getContactsByAccount, searchCases, addNoteToCase, createTaskForCase, createCase, attachFileToCaseRaw, getCaseUrl, addAssociationNote, findCaseByMessageId };
+  return { findContactByEmail, searchContacts, searchAccounts, getContactsByAccount, searchCases, addNoteToCase, createTaskForCase, createCase, attachFileToCaseRaw, getCaseUrl, addAssociationNote, findCaseByMessageId, searchDeals, attachFileToDealRaw, addDealAssociationNote };
 })();

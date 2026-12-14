@@ -148,6 +148,19 @@
         <input type="hidden" id="caseId"/>
       </div>
 
+      <div class="field">
+        <label for="dealSearch">Deal <span class="field-optional">(optional)</span></label>
+        <div class="contact-wrapper">
+          <input type="text" id="dealSearch" placeholder="Search by deal name…" autocomplete="off"/>
+          <div id="dealDropdown" class="dropdown" hidden></div>
+        </div>
+        <div id="dealSelected" class="contact-selected" hidden>
+          <span id="dealSelectedName"></span>
+          <button id="btnClearDeal" class="btn-clear" type="button">&#x2715;</button>
+        </div>
+        <input type="hidden" id="dealId"/>
+      </div>
+
       <div class="field checkbox-field">
         <input type="checkbox" id="associateAttachments" checked/>
         <label for="associateAttachments">Upload email attachments</label>
